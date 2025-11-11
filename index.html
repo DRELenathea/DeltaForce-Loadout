@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Delta Force - Loadout Manager</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-white">
+  <div id="app"></div>
+
+  <script>
+    let loadouts = [];
+    let userVotes = {};
+    let isAuthenticated = false;
+    let showAuthModal = false;
+    let showCreateModal = false;
+    let showDetailModal = false;
+    let selectedLoadout = null;
+    let searchQuery = '';
+    let authError = '';
+    let activeFilter = 'ALL';
+
+    const ADMIN_PASSWORD = 'admin123';
+    const weaponList = ['CI-19', 'M4A1', 'SG552', 'AKM', 'K437', 'M7', 'AUG', 'CAR-15', 'G3', 'SCAR-H', 'ASH-12', 'K416', 'AK-12', 'AS VAL', 'PTR-32', 'M16A4', 'AKS-74', 'QBZ95', 'SMG-45', 'SR-3M', 'BIZON', 'QCQ171', 'VECTOR', 'P90', 'MP5', 'MP7', 'BOW', 'VITYAZ', 'UZI', 'M250', 'PKM', 'QJB201', 'M249', 'AWM', 'R93', 'SV-98', 'M700', 'G18', '93R', 'G17', 'M1911', 'DESERT EAGLE', 'QSZ-92G', 'REVOLVER', 'S12K', 'M870', 'DOUBLE-BARREL', 'M1014', 'PSG-1', 'MINI-14', 'SR-25', 'VSS', 'M14', 'SVD', 'SKS', 'SR9', 'KC-17', 'MK47', 'MARLIN'];
+    
+    const filters = ['ALL', 'JARAK JAUH', 'JARAK SEDANG', 'JARAK DEKAT', 'SNIPING'];
+
+    // Load data from storage
+    async function loadData() {
+      try {
+        const loadoutsData = await window.storage.get('delta-force-loadouts', true);
+        if (loadoutsData) {
+          loadouts = JSON.parse(loadoutsData.value);
+        }
+      } catch (error) {
+        console.log('No existing data found, starting fresh');
+      }
+      
+      // Load personal votes (not shared)
+      try {
+        const votesData = await window.storage.get('delta-force-votes', false);
+        if (votesData) {
+          userVotes = JSON.parse(votesData.value);
+        }
+      } catch (error) {
+        console.log('No votes found');
+      }
+      
+      render();
+    }
+
+    // Save data to storage
+    async function saveData() {
+      try {
+        // Save loadouts as shared data
+        await window.storage.set('delta-force-loadouts', JSON.stringify(loadouts), true);
+        // Save votes as personal data
+        await window.storage.set('delta-force-votes', JSON.stringify(userVotes), false);
+      } catch (error) {
+        console.error('Failed to save data:', error);
+      }
+    }
+
+    function render() {
+      const app = document.getElementById('app');
+      let filteredLoadouts = loadouts.filter(l => 
+        l.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        l.author.toLowerCase().includes(searchQuery.toLowerCase())
+      );
+      
+      // Apply filter
+      if (activeFilter !== 'ALL') {
+        filteredLoadouts = filteredLoadouts.filter(l => l.distance === activeFilter);
+      }
+
+      app.innerHTML = `
+        <header class="bg-slate-950 border-b border-slate-800 px-4 py-4">
+          <div class="max-w-7xl mx-auto">
+            <div class="flex items-center justify-between mb-4">
+              <div class="flex items-center gap-2">
+                <div class="w-8 h-8 bg-emerald-500" style="clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);"></div>
+                <span class="text-xl font-bold">DELTA FORCE</span>
+              </div>
+              <button id="btnCreate" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 rounded font-bold transition text-sm">BUAT</button>
+            </div>
+            <input type="text" id="search" placeholder="Cari Senjata" value="${searchQuery}" class="w-full bg-slate-800 border border-slate-600 rounded px-4 py-2 focus:border-emerald-400 focus:outline-none"/>
+          </div>
+        </header>
+
+        <div class="max-w-7xl mx-auto px-4 py-6">
+          <div class="mb-6">
+            <div class="flex gap-2 overflow-x-auto pb-2" style="scrollbar-width: thin;">
+              ${filters.map(f => `
+                <button data-filter="${f}" class="px-4 py-2 rounded-lg font-bold whitespace-nowrap transition ${activeFilter === f ? 'bg-emerald-600' : 'bg-slate-800 hover:bg-slate-700'}">
+                  ${f}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div>
+            <h2 class="text-xl font-bold mb-4">TOP LOADOUT</h2>
+              ${filteredLoadouts.length === 0 ? 
+                '<div class="text-center py-12"><p class="text-slate-400 text-lg">Belum ada loadout.</p><p class="text-slate-400 mt-2">Klik tombol <span class="text-emerald-400 font-bold">BUAT</span> untuk menambahkan loadout pertama!</p></div>' :
+                `<div class="grid grid-cols-1 gap-4">
+                  ${filteredLoadouts.map((loadout, index) => {
+                    const total = loadout.likes + loadout.dislikes;
+                    const likePercent = total > 0 ? Math.round((loadout.likes / total) * 100) : 0;
+                    const dislikePercent = total > 0 ? Math.round((loadout.dislikes / total) * 100) : 0;
+                    const userVote = userVotes[loadout.id];
+                    
+                    return `
+                      <div class="bg-slate-800 rounded-lg overflow-hidden border border-slate-700">
+                        <div class="p-4 border-b border-slate-700 flex justify-between items-start">
+                          <div>
+                            <h3 class="text-lg font-bold mb-1">${loadout.game} - ${loadout.name}</h3>
+                            <p class="text-slate-400 text-sm">@${loadout.author}</p>
+                          </div>
+                          <div class="text-right">
+                            <div class="text-xs text-slate-400">Disalin</div>
+                            <div class="text-emerald-400 font-bold">${loadout.copies || 0}</div>
+                          </div>
+                        </div>
+                        <div class="relative h-48 bg-slate-900 cursor-pointer" data-action="viewDetail" data-id="${loadout.id}">
+                          <img src="${loadout.image}" alt="${loadout.name}" class="w-full h-full object-cover opacity-70" onerror="this.src='https://images.unsplash.com/photo-1595590424283-b8f17842773f?w=400&h=200&fit=crop'"/>
+                          <div class="absolute inset-0 flex items-center justify-center bg-black bg-opacity-40 opacity-0 hover:opacity-100 transition">
+                            <div class="text-center">
+                              <svg class="w-12 h-12 mx-auto mb-2" fill="currentColor" viewBox="0 0 20 20"><path d="M10 12a2 2 0 100-4 2 2 0 000 4z"/><path fill-rule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd"/></svg>
+                              <p class="text-sm font-bold">Lihat Detail & Kode</p>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="p-4 space-y-3">
+                          <div class="grid grid-cols-2 gap-2">
+                            <div class="bg-slate-900 px-3 py-2 rounded text-center">
+                              <div class="text-xs text-slate-400 mb-1">JARAK</div>
+                              <div class="font-bold text-sm">${loadout.distance}</div>
+                            </div>
+                            <div class="bg-slate-900 px-3 py-2 rounded text-center">
+                              <div class="text-xs text-slate-400 mb-1">PLATFORM</div>
+                              <div class="font-bold text-xs">${loadout.platform}</div>
+                            </div>
+                          </div>
+                          <div class="flex items-center gap-2">
+                            <button data-action="like" data-id="${loadout.id}" class="flex-1 flex flex-col items-center justify-center gap-1 px-3 py-2 rounded transition ${userVote === 'like' ? 'bg-emerald-600' : 'bg-slate-900 hover:bg-emerald-600'}">
+                              <div class="flex items-center gap-2">
+                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M2 10.5a1.5 1.5 0 113 0v6a1.5 1.5 0 01-3 0v-6zM6 10.333v5.43a2 2 0 001.106 1.79l.05.025A4 4 0 008.943 18h5.416a2 2 0 001.962-1.608l1.2-6A2 2 0 0015.56 8H12V4a2 2 0 00-2-2 1 1 0 00-1 1v.667a4 4 0 01-.8 2.4L6.8 7.933a4 4 0 00-.8 2.4z"/></svg>
+                                <span class="font-bold text-sm">${loadout.likes}</span>
+                              </div>
+                              <span class="text-xs">${likePercent}%</span>
+                            </button>
+                            <button data-action="dislike" data-id="${loadout.id}" class="flex-1 flex flex-col items-center justify-center gap-1 px-3 py-2 rounded transition ${userVote === 'dislike' ? 'bg-red-600' : 'bg-slate-900 hover:bg-red-600'}">
+                              <div class="flex items-center gap-2">
+                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M18 9.5a1.5 1.5 0 11-3 0v-6a1.5 1.5 0 013 0v6zM14 9.667v-5.43a2 2 0 00-1.105-1.79l-.05-.025A4 4 0 0011.055 2H5.64a2 2 0 00-1.962 1.608l-1.2 6A2 2 0 004.44 12H8v4a2 2 0 002 2 1 1 0 001-1v-.667a4 4 0 01.8-2.4l1.4-1.866a4 4 0 00.8-2.4z"/></svg>
+                                <span class="font-bold text-sm">${loadout.dislikes}</span>
+                              </div>
+                              <span class="text-xs">${dislikePercent}%</span>
+                            </button>
+                            <button data-action="delete" data-id="${loadout.id}" class="bg-red-600 hover:bg-red-700 px-3 py-2 rounded transition" title="Hapus loadout">
+                              <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>`
+              }
+          </div>
+        </div>
+
+        ${showDetailModal && selectedLoadout ? `
+          <div class="fixed inset-0 bg-black bg-opacity-90 flex items-center justify-center p-4 z-50" id="detailModal">
+            <div class="bg-slate-800 rounded-lg max-w-2xl w-full border border-emerald-400">
+              <div class="p-4 border-b border-slate-700 flex justify-between items-center">
+                <h2 class="text-xl font-bold">${selectedLoadout.game} - ${selectedLoadout.name}</h2>
+                <button id="btnCloseDetail" class="text-slate-400 hover:text-white transition text-3xl leading-none">&times;</button>
+              </div>
+              <div class="p-4">
+                <img src="${selectedLoadout.image}" alt="${selectedLoadout.name}" class="w-full rounded-lg mb-4" onerror="this.src='https://images.unsplash.com/photo-1595590424283-b8f17842773f?w=800&h=400&fit=crop'"/>
+                <div class="space-y-3">
+                  <div class="grid grid-cols-2 gap-3">
+                    <div class="bg-slate-900 p-3 rounded">
+                      <div class="text-xs text-slate-400 mb-1">AUTHOR</div>
+                      <div class="font-bold">@${selectedLoadout.author}</div>
+                    </div>
+                    <div class="bg-slate-900 p-3 rounded">
+                      <div class="text-xs text-slate-400 mb-1">PLATFORM</div>
+                      <div class="font-bold">${selectedLoadout.platform}</div>
+                    </div>
+                    <div class="bg-slate-900 p-3 rounded">
+                      <div class="text-xs text-slate-400 mb-1">JARAK</div>
+                      <div class="font-bold">${selectedLoadout.distance}</div>
+                    </div>
+                    <div class="bg-slate-900 p-3 rounded">
+                      <div class="text-xs text-slate-400 mb-1">DISALIN</div>
+                      <div class="font-bold text-emerald-400">${selectedLoadout.copies || 0}</div>
+                    </div>
+                  </div>
+                  <div class="bg-slate-900 p-4 rounded">
+                    <div class="text-sm text-slate-400 mb-2">KODE IMPOR</div>
+                    <div class="flex gap-2">
+                      <input type="text" id="codeDisplay" value="${selectedLoadout.code}" readonly class="flex-1 bg-slate-800 px-4 py-2 rounded border border-slate-700 font-mono text-sm"/>
+                      <button id="btnCopyCode" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 rounded font-bold transition">
+                        SALIN
+                      </button>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-2">Salin kode ini dan paste di dalam game Delta Force</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        ${showAuthModal ? `
+          <div class="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center p-4 z-50">
+            <div class="bg-slate-800 rounded-lg max-w-md w-full border border-emerald-400 p-6">
+              <div class="flex items-center justify-center mb-6">
+                <div class="w-16 h-16 bg-emerald-600 rounded-full flex items-center justify-center">
+                  <svg class="w-8 h-8" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/></svg>
+                </div>
+              </div>
+              <h2 class="text-2xl font-bold text-center mb-2">Akses Admin</h2>
+              <p class="text-slate-400 text-center mb-6">Masukkan password untuk membuat loadout baru</p>
+              <input type="password" id="authPassword" placeholder="Password" class="w-full bg-slate-900 px-4 py-3 rounded border border-slate-700 mb-4 focus:border-emerald-400 focus:outline-none"/>
+              ${authError ? `<p class="text-red-400 text-sm mb-4">${authError}</p>` : ''}
+              <div class="flex gap-3">
+                <button id="btnCancelAuth" class="flex-1 px-4 py-3 border border-slate-600 rounded hover:bg-slate-700 transition">Batal</button>
+                <button id="btnSubmitAuth" class="flex-1 px-4 py-3 bg-emerald-600 hover:bg-emerald-700 rounded font-bold transition">Masuk</button>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        ${showCreateModal ? `
+          <div class="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center p-4 z-50 overflow-y-auto">
+            <div class="bg-slate-800 rounded-lg max-w-2xl w-full my-8 border border-emerald-400">
+              <div class="bg-gradient-to-r from-slate-900 to-slate-800 p-4 border-b border-slate-700 flex justify-between items-center">
+                <h2 class="text-xl font-bold">Buat Loadout Baru</h2>
+                <button id="btnCloseCreate" class="text-slate-400 hover:text-white transition text-3xl leading-none">&times;</button>
+              </div>
+              <div class="p-4">
+                <div class="space-y-3">
+                  <div>
+                    <label class="block text-sm font-bold mb-2">Pilih Senjata</label>
+                    <select id="weaponSelect" class="w-full bg-slate-900 px-4 py-2 rounded border border-slate-700 focus:border-emerald-400 focus:outline-none text-sm">
+                      <option value="">Pilih Senjata...</option>
+                      ${weaponList.map(w => `<option value="${w}">${w}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-sm font-bold mb-2">Author</label>
+                    <input type="text" id="authorInput" placeholder="Nama kamu" class="w-full bg-slate-900 px-4 py-2 rounded border border-slate-700 focus:border-emerald-400 focus:outline-none text-sm"/>
+                  </div>
+                  <div>
+                    <label class="block text-sm font-bold mb-2">URL Gambar</label>
+                    <input type="text" id="imageInput" placeholder="https://imgur.com/..." class="w-full bg-slate-900 px-4 py-2 rounded border border-slate-700 focus:border-emerald-400 focus:outline-none text-sm"/>
+                    <p class="text-xs text-slate-400 mt-1">Upload ke Imgur.com untuk dapat link</p>
+                  </div>
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-sm font-bold mb-2">Platform</label>
+                      <select id="platformSelect" class="w-full bg-slate-900 px-4 py-2 rounded border border-slate-700 focus:border-emerald-400 focus:outline-none text-sm">
+                        <option value="">Pilih Platform...</option>
+                        <option value="PC & MOBILE">PC & MOBILE</option>
+                        <option value="PC">PC</option>
+                        <option value="MOBILE">MOBILE</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-sm font-bold mb-2">TAG</label>
+                      <select id="tagSelect" class="w-full bg-slate-900 px-4 py-2 rounded border border-slate-700 focus:border-emerald-400 focus:outline-none text-sm">
+                        <option value="">Pilih Tag...</option>
+                        <option value="JARAK JAUH">Jarak Jauh</option>
+                        <option value="JARAK SEDANG">Jarak Sedang</option>
+                        <option value="JARAK DEKAT">Jarak Dekat</option>
+                        <option value="SNIPING">Sniping</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-sm font-bold mb-2">Kode Impor</label>
+                    <input type="text" id="codeInput" placeholder="Kode loadout dari game" class="w-full bg-slate-900 px-4 py-2 rounded border border-slate-700 focus:border-emerald-400 focus:outline-none text-sm"/>
+                  </div>
+                </div>
+                <div class="flex gap-3 mt-4">
+                  <button id="btnCancelCreate" class="flex-1 px-4 py-2 border border-slate-600 rounded hover:bg-slate-700 transition text-sm">Batal</button>
+                  <button id="btnSubmitCreate" class="flex-1 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 rounded font-bold transition text-sm">Tambah Loadout</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+
+      attachEventListeners();
+    }
+
+    function attachEventListeners() {
+      // Filter buttons
+      document.querySelectorAll('[data-filter]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeFilter = btn.dataset.filter;
+          render();
+        });
+      });
+
+      // Search
+      const searchInput = document.getElementById('search');
+      if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+          searchQuery = e.target.value;
+          render();
+        });
+        // Focus search input after render if it was focused before
+        if (document.activeElement?.id === 'search') {
+          setTimeout(() => {
+            searchInput.focus();
+            searchInput.setSelectionRange(searchQuery.length, searchQuery.length);
+          }, 0);
+        }
+      }
+
+      // Create button
+      const btnCreate = document.getElementById('btnCreate');
+      if (btnCreate) {
+        btnCreate.addEventListener('click', () => {
+          if (!isAuthenticated) {
+            showAuthModal = true;
+          } else {
+            showCreateModal = true;
+          }
+          render();
+        });
+      }
+
+      // Auth modal
+      const btnCancelAuth = document.getElementById('btnCancelAuth');
+      if (btnCancelAuth) {
+        btnCancelAuth.addEventListener('click', () => {
+          showAuthModal = false;
+          authError = '';
+          render();
+        });
+      }
+
+      const btnSubmitAuth = document.getElementById('btnSubmitAuth');
+      if (btnSubmitAuth) {
+        btnSubmitAuth.addEventListener('click', () => {
+          const pwd = document.getElementById('authPassword').value;
+          if (pwd === ADMIN_PASSWORD) {
+            isAuthenticated = true;
+            showAuthModal = false;
+            showCreateModal = true;
+            authError = '';
+          } else {
+            authError = 'Password salah!';
+          }
+          render();
+        });
+      }
+
+      // Create modal
+      const btnCloseCreate = document.getElementById('btnCloseCreate');
+      if (btnCloseCreate) {
+        btnCloseCreate.addEventListener('click', () => {
+          showCreateModal = false;
+          render();
+        });
+      }
+
+      const btnCancelCreate = document.getElementById('btnCancelCreate');
+      if (btnCancelCreate) {
+        btnCancelCreate.addEventListener('click', () => {
+          showCreateModal = false;
+          render();
+        });
+      }
+
+      const btnSubmitCreate = document.getElementById('btnSubmitCreate');
+      if (btnSubmitCreate) {
+        btnSubmitCreate.addEventListener('click', () => {
+          const weapon = document.getElementById('weaponSelect').value;
+          const author = document.getElementById('authorInput').value;
+          const image = document.getElementById('imageInput').value;
+          const platform = document.getElementById('platformSelect').value;
+          const tag = document.getElementById('tagSelect').value;
+          const code = document.getElementById('codeInput').value;
+
+          if (!weapon || !author || !image || !platform || !tag || !code) {
+            alert('Mohon isi semua field!');
+            return;
+          }
+
+          const newLoadout = {
+            id: Date.now(),
+            name: weapon,
+            game: 'Warfare',
+            author: author,
+            image: image,
+            platform: platform,
+            distance: tag,
+            code: code,
+            likes: 0,
+            dislikes: 0,
+            copies: 0
+          };
+
+          loadouts.unshift(newLoadout);
+          showCreateModal = false;
+          saveData();
+          render();
+        });
+      }
+
+      // Like, Dislike, Delete, View Detail buttons
+      document.querySelectorAll('[data-action]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const action = btn.dataset.action;
+          const id = parseInt(btn.dataset.id);
+
+          if (action === 'like') {
+            handleLike(id);
+          } else if (action === 'dislike') {
+            handleDislike(id);
+          } else if (action === 'delete') {
+            handleDelete(id);
+          } else if (action === 'viewDetail') {
+            handleViewDetail(id);
+          }
+        });
+      });
+
+      // Detail modal
+      const btnCloseDetail = document.getElementById('btnCloseDetail');
+      if (btnCloseDetail) {
+        btnCloseDetail.addEventListener('click', () => {
+          showDetailModal = false;
+          selectedLoadout = null;
+          render();
+        });
+      }
+
+      const btnCopyCode = document.getElementById('btnCopyCode');
+      if (btnCopyCode) {
+        btnCopyCode.addEventListener('click', async () => {
+          const codeInput = document.getElementById('codeDisplay');
+          try {
+            await navigator.clipboard.writeText(codeInput.value);
+            btnCopyCode.textContent = 'TERSALIN!';
+            btnCopyCode.classList.add('bg-green-600');
+            
+            // Update copies count
+            loadouts = loadouts.map(l => {
+              if (l.id === selectedLoadout.id) {
+                return { ...l, copies: (l.copies || 0) + 1 };
+              }
+              return l;
+            });
+            selectedLoadout.copies = (selectedLoadout.copies || 0) + 1;
+            await saveData();
+            
+            setTimeout(() => {
+              btnCopyCode.textContent = 'SALIN';
+              btnCopyCode.classList.remove('bg-green-600');
+            }, 2000);
+          } catch (err) {
+            alert('Gagal menyalin kode. Silakan salin manual.');
+          }
+        });
+      }
+
+      // Close detail modal when clicking outside
+      const detailModal = document.getElementById('detailModal');
+      if (detailModal) {
+        detailModal.addEventListener('click', (e) => {
+          if (e.target === detailModal) {
+            showDetailModal = false;
+            selectedLoadout = null;
+            render();
+          }
+        });
+      }
+    }
+
+    function handleViewDetail(id) {
+      selectedLoadout = loadouts.find(l => l.id === id);
+      showDetailModal = true;
+      render();
+    }
+
+    function handleLike(id) {
+      const currentVote = userVotes[id];
+      
+      loadouts = loadouts.map(l => {
+        if (l.id === id) {
+          if (currentVote === 'like') {
+            userVotes[id] = null;
+            return { ...l, likes: l.likes - 1 };
+          } else if (currentVote === 'dislike') {
+            userVotes[id] = 'like';
+            return { ...l, likes: l.likes + 1, dislikes: l.dislikes - 1 };
+          } else {
+            userVotes[id] = 'like';
+            return { ...l, likes: l.likes + 1 };
+          }
+        }
+        return l;
+      });
+      saveData();
+      render();
+    }
+
+    function handleDislike(id) {
+      const currentVote = userVotes[id];
+      
+      loadouts = loadouts.map(l => {
+        if (l.id === id) {
+          if (currentVote === 'dislike') {
+            userVotes[id] = null;
+            return { ...l, dislikes: l.dislikes - 1 };
+          } else if (currentVote === 'like') {
+            userVotes[id] = 'dislike';
+            return { ...l, likes: l.likes - 1, dislikes: l.dislikes + 1 };
+          } else {
+            userVotes[id] = 'dislike';
+            return { ...l, dislikes: l.dislikes + 1 };
+          }
+        }
+        return l;
+      });
+      saveData();
+      render();
+    }
+
+    function handleDelete(id) {
+      if (confirm('Apakah kamu yakin ingin menghapus loadout ini?')) {
+        console.log('Deleting loadout with ID:', id);
+        console.log('Before delete:', loadouts.length, 'loadouts');
+        loadouts = loadouts.filter(l => l.id !== id);
+        delete userVotes[id];
+        console.log('After delete:', loadouts.length, 'loadouts');
+        saveData();
+        render();
+      }
+    }
+
+    // Initial load
+    loadData();
+  </script>
+</body>
+</html>
